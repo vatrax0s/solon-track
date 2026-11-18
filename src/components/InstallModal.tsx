@@ -28,7 +28,7 @@ interface InstallModalProps {
 
 export const InstallModal: React.FC<InstallModalProps> = ({ isOpen, onClose }) => {
   const { isInstallable, isInstalled, install } = usePWAInstall();
-  const [activeTab, setActiveTab] = useState<'pwabuilder' | 'mobile'>('pwabuilder');
+  const [activeTab, setActiveTab] = useState<'pwabuilder' | 'deploy' | 'mobile'>('deploy');
   const [copiedUrl, setCopiedUrl] = useState(false);
   const [copiedManifest, setCopiedManifest] = useState(false);
 
@@ -134,31 +134,115 @@ export const InstallModal: React.FC<InstallModalProps> = ({ isOpen, onClose }) =
         {/* Tab navigation */}
         <div className="flex border-b border-slate-800 bg-slate-950/50 p-1.5 gap-1.5">
           <button
+            onClick={() => setActiveTab('deploy')}
+            className={`flex-1 py-2 px-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition ${
+              activeTab === 'deploy'
+                ? 'bg-blue-600 text-white shadow-md shadow-blue-900/30'
+                : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
+            }`}
+          >
+            <Download className="w-4 h-4 text-emerald-400" />
+            <span>Δημόσιο Link &amp; ZIP</span>
+          </button>
+          <button
             onClick={() => setActiveTab('pwabuilder')}
-            className={`flex-1 py-2 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 transition ${
+            className={`flex-1 py-2 px-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition ${
               activeTab === 'pwabuilder'
                 ? 'bg-blue-600 text-white shadow-md shadow-blue-900/30'
                 : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
             }`}
           >
             <PackageCheck className="w-4 h-4" />
-            <span>Δημιουργία APK (PWABuilder)</span>
+            <span>Δημιουργία APK</span>
           </button>
           <button
             onClick={() => setActiveTab('mobile')}
-            className={`flex-1 py-2 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 transition ${
+            className={`flex-1 py-2 px-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition ${
               activeTab === 'mobile'
                 ? 'bg-blue-600 text-white shadow-md shadow-blue-900/30'
                 : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
             }`}
           >
             <Smartphone className="w-4 h-4" />
-            <span>Εγκατάσταση στο Κινητό</span>
+            <span>Στο Κινητό</span>
           </button>
         </div>
 
         {/* Modal Body */}
         <div className="p-5 overflow-y-auto space-y-4 text-sm text-slate-300 flex-1">
+          {/* TAB 0: PUBLIC DEPLOY & SOURCE CODE ZIP */}
+          {activeTab === 'deploy' && (
+            <div className="space-y-4">
+              {/* Direct ZIP Download */}
+              <div className="bg-emerald-950/40 border border-emerald-500/40 rounded-xl p-4 space-y-3">
+                <div className="flex items-start gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-emerald-600/20 text-emerald-400 border border-emerald-500/30 flex items-center justify-center shrink-0">
+                    <Download className="w-5 h-5" />
+                  </div>
+                  <div className="space-y-1">
+                    <h3 className="text-sm font-bold text-white">Λήψη Ολοκληρωμένου Κώδικα (.ZIP)</h3>
+                    <p className="text-xs text-emerald-200/90 leading-relaxed">
+                      Κατεβάστε ολόκληρο το έργο (React + Node.js backend + Live Scraper ΣΟΛΩΝ + Εικονίδια + Manifest) έτοιμο για φιλοξενία σε δικό σας διακομιστή!
+                    </p>
+                  </div>
+                </div>
+
+                <a
+                  href="/solon-track-source.zip"
+                  download="solon-track-source.zip"
+                  className="w-full py-2.5 px-4 bg-emerald-600 hover:bg-emerald-500 text-white font-semibold rounded-xl flex items-center justify-center gap-2 shadow-lg shadow-emerald-900/30 transition active:scale-95 text-xs"
+                >
+                  <Download className="w-4 h-4" />
+                  <span>Λήψη solon-track-source.zip (640 KB)</span>
+                </a>
+              </div>
+
+              {/* Free Hosting Guide on Render / Railway */}
+              <div className="bg-slate-800/60 border border-slate-700/70 rounded-xl p-4 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-white uppercase tracking-wider flex items-center gap-1.5">
+                    <Sparkles className="w-4 h-4 text-blue-400" />
+                    Πώς αποκτάτε Δωρεάν Δημόσιο Link (Χωρίς AI Studio):
+                  </span>
+                  <a
+                    href="https://render.com"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-[11px] text-blue-400 hover:text-blue-300 flex items-center gap-1 font-medium underline"
+                  >
+                    <span>render.com</span>
+                    <ExternalLink className="w-3 h-3" />
+                  </a>
+                </div>
+
+                <p className="text-xs text-slate-300 leading-relaxed">
+                  Ανεβάζοντας τον κώδικα σε μια δωρεάν υπηρεσία όπως το <strong>Render.com</strong> ή το <strong>Railway.app</strong>, αποκτάτε μια διεύθυνση τύπου <code className="text-blue-300 bg-slate-950 px-1 py-0.5 rounded">https://solon-track.onrender.com</code> που:
+                </p>
+
+                <ul className="text-xs space-y-1.5 text-slate-300 list-disc list-inside">
+                  <li><strong className="text-emerald-400">Δεν ζητάει ποτέ AI Studio</strong> ούτε λογαριασμό Google από τους φίλους σας.</li>
+                  <li>Επιτρέπει την <strong>εγκατάσταση σε πλήρη οθόνη χωρίς μπάρες</strong>.</li>
+                  <li>Λειτουργεί 24/7 αυτόνομα για όποιον επισκέπτεται το link.</li>
+                </ul>
+
+                <div className="border-t border-slate-700/60 pt-3 space-y-2 text-xs">
+                  <h4 className="font-semibold text-white">Οδηγίες σε 3 απλά βήματα:</h4>
+                  <ol className="list-decimal list-inside space-y-1 text-slate-300 text-[11px] leading-relaxed">
+                    <li>Αποσυμπιέστε το <strong>solon-track-source.zip</strong> και ανεβάστε το στο <strong>GitHub</strong> σας (ή απευθείας στο Render).</li>
+                    <li>Στο Render.com, επιλέξτε <strong>New ➔ Web Service</strong> και συνδέστε το repository σας.</li>
+                    <li>
+                      Ρυθμίστε:
+                      <div className="mt-1 pl-4 space-y-0.5 font-mono text-[10px] text-blue-300">
+                        <div>Build Command: <span className="text-white">npm install && npm run build</span></div>
+                        <div>Start Command: <span className="text-white">npm start</span></div>
+                      </div>
+                    </li>
+                  </ol>
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* TAB 1: PWABUILDER GUIDE & MANIFEST EXPORT */}
           {activeTab === 'pwabuilder' && (
             <div className="space-y-4">

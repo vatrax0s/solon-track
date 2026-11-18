@@ -8,6 +8,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { querySolonTrack } from './src/solonService.ts';
+import { PushNotificationManager } from './src/pushService.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -17,7 +18,10 @@ async function startServer() {
   const port = process.env.PORT || 3000;
   const isProd = process.env.NODE_ENV === 'production';
 
-  app.use(express.json());
+  const pushManager = new PushNotificationManager(__dirname);
+  await pushManager.init();
+
+  app.use(express.json({ limit: '1mb' }));
 
   // CORS support for external PWA scanners (like pwabuilder.com)
   app.use((req, res, next) => {
@@ -78,6 +82,17 @@ async function startServer() {
     res.sendFile(path.resolve(__dirname, 'public/sw.js'));
   });
 
+  // Explicit download of project source ZIP
+  app.get('/solon-track-source.zip', (req, res) => {
+    const zipPath = path.resolve(__dirname, 'public/solon-track-source.zip');
+    if (fs.existsSync(zipPath)) {
+      res.setHeader('Content-Type', 'application/zip');
+      res.setHeader('Content-Disposition', 'attachment; filename="solon-track-source.zip"');
+      return res.sendFile(zipPath);
+    }
+    res.sendStatus(404);
+  });
+
   // Explicit Icon routing for mobile launchers, PWA crawlers, and browsers
   app.get(['/icon-192.png', '/icon-512.png', '/apple-touch-icon.png', '/favicon.ico', '/icon.svg'], (req, res) => {
     const filename = req.path.replace(/^\//, '');
@@ -110,7 +125,83 @@ async function startServer() {
 
   // API Routes
   app.get('/api/health', (req, res) => {
-    res.json({ status: 'ok', time: new Date().toISOString() });
+    res.json({
+      status: 'ok',
+      time: new Date().toISOString(),
+      storageMode: pushManager.isPostgresConnected() ? 'postgres' : 'file',
+    });
+    // Non-blocking nudge so external keep-alive pings also drive due background checks
+    pushManager.nudgeBackgroundChecks();
+  });
+
+  // Web Push endpoints
+  app.get('/api/push/vapid-public-key', (req, res) => {
+    res.json({
+      publicKey: pushManager.getPublicKey(),
+      dbConnected: pushManager.isPostgresConnected(),
+      storageMode: pushManager.isPostgresConnected() ? 'postgres' : 'file',
+    });
+  });
+
+  app.post('/api/push/sync', async (req, res) => {
+    try {
+      const { deviceId, subscription, enabled, intervalMinutes, cases } = req.body || {};
+      if (!deviceId) {
+        return res.status(400).json({ ok: false, error: 'Missing deviceId' });
+      }
+      const result = await pushManager.syncDeviceAndCases({
+        deviceId,
+        subscription: subscription || null,
+        enabled: Boolean(enabled),
+        intervalMinutes: Number(intervalMinutes) || 1440,
+        cases: Array.isArray(cases) ? cases : [],
+      });
+      res.json(result);
+    } catch (err: any) {
+      console.error('Error in /api/push/sync:', err);
+      res.status(500).json({ ok: false, error: err?.message || 'Push sync failed' });
+    }
+  });
+
+  app.post('/api/push/test', async (req, res) => {
+    try {
+      const { deviceId, subscription } = req.body || {};
+      if (!deviceId && !subscription) {
+        return res.status(400).json({ sent: false, reason: 'Missing deviceId or subscription' });
+      }
+      const result = await pushManager.sendTestPush(deviceId || '', subscription || null);
+      res.json(result);
+    } catch (err: any) {
+      console.error('Error in /api/push/test:', err);
+      res.status(500).json({ sent: false, reason: err?.message || 'Test push failed' });
+    }
+  });
+
+  app.get('/api/push/updates', async (req, res) => {
+    try {
+      const deviceId = String(req.query.deviceId || '').trim();
+      if (!deviceId) {
+        return res.json({ updates: [] });
+      }
+      const updates = await pushManager.consumeDeviceUpdates(deviceId);
+      res.json({ updates });
+    } catch (err: any) {
+      console.error('Error in /api/push/updates:', err);
+      res.status(500).json({ updates: [] });
+    }
+  });
+
+  app.all('/api/push/cron', async (req, res) => {
+    const force = req.query.force === '1';
+    const wait = req.query.wait === '1';
+    if (wait) {
+      const stats = await pushManager.runDueChecks(force);
+      return res.json({ status: 'ok', ...stats });
+    }
+    res.json({ status: 'ok', started: true, time: new Date().toISOString() });
+    pushManager.runDueChecks(force).catch((err) => {
+      console.error('Error in /api/push/cron:', err);
+    });
   });
 
   app.get('/api/courts', (req, res) => {

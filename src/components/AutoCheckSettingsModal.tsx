@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Bell,
   BellOff,
@@ -21,7 +21,7 @@ import {
   Landmark,
   Gavel
 } from 'lucide-react';
-import { notificationService } from '../services/notificationService.ts';
+import { notificationService, ServerPushStatus } from '../services/notificationService.ts';
 import { SavedSearchItem } from './SavedCases.tsx';
 
 export interface AutoCheckConfig {
@@ -63,7 +63,25 @@ export const AutoCheckSettingsModal: React.FC<AutoCheckSettingsModalProps> = ({
   changesHistory,
 }) => {
   const [testStatus, setTestStatus] = useState<string | null>(null);
-  const [permission, setPermission] = useState<string>(notificationService.getPermission());
+  const [isSubscribing, setIsSubscribing] = useState(false);
+  const [pushStatus, setPushStatus] = useState<ServerPushStatus>({
+    supported: notificationService.isPushSupported(),
+    subscribed: false,
+    permission: notificationService.getPermission(),
+    dbConnected: false,
+    storageMode: 'unknown',
+  });
+
+  const refreshPushStatus = async () => {
+    const status = await notificationService.getPushStatus();
+    setPushStatus(status);
+  };
+
+  useEffect(() => {
+    if (isOpen) {
+      refreshPushStatus();
+    }
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
@@ -71,25 +89,51 @@ export const AutoCheckSettingsModal: React.FC<AutoCheckSettingsModalProps> = ({
   const monitoredCases = savedCases.filter((c) => c.notify !== false);
   const monitoredCount = monitoredCases.length;
 
-  const handleRequestPermission = async () => {
-    const granted = await notificationService.requestPermission();
-    setPermission(notificationService.getPermission());
-    if (granted) {
-      setTestStatus('Η άδεια ειδοποιήσεων δόθηκε επιτυχώς!');
-    } else {
-      setTestStatus('Οι ειδοποιήσεις απορρίφθηκαν. Ενεργοποιήστε τες από τις ρυθμίσεις του browser σας.');
+  const handleEnablePush = async (enableAutoCheck = false) => {
+    setIsSubscribing(true);
+    try {
+      const sub = await notificationService.subscribeToPush();
+      const perm = notificationService.getPermission();
+      if (sub) {
+        const syncRes = await notificationService.syncWithServer({
+          enabled: enableAutoCheck ? true : config.enabled,
+          intervalMinutes: config.intervalMinutes,
+          savedCases,
+          forceSubscribe: false,
+        });
+        await refreshPushStatus();
+        setTestStatus(
+          `Οι Push ειδοποιήσεις παρασκηνίου ενεργοποιήθηκαν! (${syncRes.syncedCount} υποθέσεις σε παρακολούθηση)`
+        );
+      } else if (perm !== 'granted') {
+        await refreshPushStatus();
+        setTestStatus('Οι ειδοποιήσεις απορρίφθηκαν. Επιτρέψτε τες από τις ρυθμίσεις του browser ή εγκαταστήστε την εφαρμογή στην αρχική οθόνη.');
+      } else {
+        await refreshPushStatus();
+        setTestStatus('Δόθηκε άδεια, αλλά η συσκευή δεν υποστηρίζει Push σε αυτή τη λειτουργία (προσθέστε την εφαρμογή στην αρχική οθόνη).');
+      }
+    } finally {
+      setIsSubscribing(false);
+      setTimeout(() => setTestStatus(null), 5000);
     }
-    setTimeout(() => setTestStatus(null), 4000);
   };
 
   const handleTestNotification = async () => {
-    const sent = await notificationService.sendTestNotification();
-    if (sent) {
-      setTestStatus('Εστάλη δοκιμαστική ειδοποίηση με ήχο στο κινητό σας!');
-    } else {
-      setTestStatus('Απαιτείται πρώτα να επιτρέψετε τις ειδοποιήσεις.');
+    setIsSubscribing(true);
+    try {
+      const result = await notificationService.sendTestNotification();
+      await refreshPushStatus();
+      if (result.sent && result.mode === 'push') {
+        setTestStatus('Εστάλη πραγματική ειδοποίηση Push από τον διακομιστή στο κινητό σας!');
+      } else if (result.sent) {
+        setTestStatus('Εστάλη τοπική ειδοποίηση (χωρίς Web Push παρασκηνίου σε αυτόν τον περιηγητή).');
+      } else {
+        setTestStatus(result.reason || 'Απαιτείται πρώτα να επιτρέψετε τις ειδοποιήσεις.');
+      }
+    } finally {
+      setIsSubscribing(false);
+      setTimeout(() => setTestStatus(null), 5000);
     }
-    setTimeout(() => setTestStatus(null), 4000);
   };
 
   const intervals = [
@@ -162,9 +206,10 @@ export const AutoCheckSettingsModal: React.FC<AutoCheckSettingsModalProps> = ({
                 type="checkbox"
                 checked={config.enabled}
                 onChange={(e) => {
-                  onChangeConfig({ ...config, enabled: e.target.checked });
-                  if (e.target.checked && permission !== 'granted') {
-                    handleRequestPermission();
+                  const nextEnabled = e.target.checked;
+                  onChangeConfig({ ...config, enabled: nextEnabled });
+                  if (nextEnabled && (!pushStatus.subscribed || pushStatus.permission !== 'granted')) {
+                    handleEnablePush(true);
                   }
                 }}
                 className="sr-only peer"
@@ -277,46 +322,52 @@ export const AutoCheckSettingsModal: React.FC<AutoCheckSettingsModalProps> = ({
             </div>
           </div>
 
-          {/* Mobile Notifications Permission & Test Section */}
+          {/* Mobile Background Push Notifications Permission & Test Section */}
           <div className="bg-slate-950/60 border border-slate-800 rounded-xl p-3.5 space-y-3">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <span className="font-semibold text-slate-200 flex items-center gap-1.5">
                 <Smartphone className="w-4 h-4 text-emerald-400" />
-                <span>Κατάσταση Ειδοποιήσεων Android</span>
+                <span>Push Ειδοποιήσεις (Κλειστή Εφαρμογή)</span>
               </span>
               <span
-                className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                  permission === 'granted'
+                className={`px-2 py-0.5 rounded text-[10px] font-bold shrink-0 ${
+                  pushStatus.subscribed && pushStatus.permission === 'granted'
                     ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
                     : 'bg-amber-500/15 text-amber-300 border border-amber-500/30'
                 }`}
               >
-                {permission === 'granted' ? 'ΕΝΕΡΓΕΣ' : 'ΑΠΑΙΤΕΙΤΑΙ ΑΔΕΙΑ'}
+                {pushStatus.subscribed && pushStatus.permission === 'granted'
+                  ? 'ΕΝΕΡΓΕΣ ΠΑΡΑΣΚΗΝΙΟΥ'
+                  : pushStatus.permission === 'granted'
+                  ? 'ΑΠΑΙΤΕΙΤΑΙ ΣΥΝΔΕΣΗ'
+                  : 'ΑΠΑΙΤΕΙΤΑΙ ΑΔΕΙΑ'}
               </span>
             </div>
 
             <p className="text-slate-400 text-[11px] leading-relaxed">
-              Για να εμφανίζονται ειδοποιήσεις στην οθόνη του κινητού σας (push alert με ήχο), επιτρέψτε τις ειδοποιήσεις στον browser σας.
+              Ο διακομιστής παρακολουθεί αυτόματα τις επιλεγμένες υποθέσεις σας στο παρασκήνιο και στέλνει Push ειδοποίηση στο κινητό (Android &amp; iPhone από αρχική οθόνη), ακόμη και όταν η εφαρμογή είναι κλειστή.
             </p>
 
             <div className="flex items-center gap-2 pt-1 flex-wrap">
-              {permission !== 'granted' && (
+              {(!pushStatus.subscribed || pushStatus.permission !== 'granted') && (
                 <button
                   type="button"
-                  onClick={handleRequestPermission}
-                  className="px-3 py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-semibold rounded-lg text-xs transition-colors"
+                  disabled={isSubscribing}
+                  onClick={() => handleEnablePush(false)}
+                  className="px-3 py-2 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-semibold rounded-lg text-xs transition-colors"
                 >
-                  Επιτρέψτε τις Ειδοποιήσεις
+                  {isSubscribing ? 'Ενεργοποίηση...' : 'Ενεργοποίηση Push Ειδοποιήσεων'}
                 </button>
               )}
 
               <button
                 type="button"
+                disabled={isSubscribing}
                 onClick={handleTestNotification}
-                className="px-3 py-2 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-medium rounded-lg text-xs flex items-center gap-1.5 transition-colors"
+                className="px-3 py-2 bg-slate-800 hover:bg-slate-700 disabled:opacity-50 border border-slate-700 text-slate-200 font-medium rounded-lg text-xs flex items-center gap-1.5 transition-colors"
               >
                 <Play className="w-3 h-3 text-amber-400" />
-                <span>Δοκιμή Ειδοποίησης στο Κινητό</span>
+                <span>Δοκιμή Push Ειδοποίησης</span>
               </button>
             </div>
           </div>

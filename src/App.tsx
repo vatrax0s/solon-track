@@ -210,6 +210,88 @@ export default function App() {
     }
   }, [changesHistory]);
 
+  // Sync monitored cases & push subscription with backend for closed-app notifications
+  useEffect(() => {
+    if (!isOnline) return;
+    const timer = setTimeout(() => {
+      notificationService.syncWithServer({
+        enabled: autoCheckConfig.enabled,
+        intervalMinutes: autoCheckConfig.intervalMinutes,
+        savedCases,
+      });
+    }, 450);
+
+    return () => clearTimeout(timer);
+  }, [autoCheckConfig.enabled, autoCheckConfig.intervalMinutes, savedCases, isOnline]);
+
+  // Apply any background updates discovered while the app was closed
+  useEffect(() => {
+    let isMounted = true;
+
+    const pullBackgroundUpdates = async () => {
+      if (!isOnline) return;
+      const updates = await notificationService.fetchPendingUpdates();
+      if (!isMounted || updates.length === 0) return;
+
+      setSavedCases((prev) =>
+        prev.map((item) => {
+          const match = updates.filter((u) => u.caseId === item.id).slice(-1)[0];
+          if (!match) return item;
+          const sanitizedRecords = (match.records || []).map((r) => {
+            const dec = sanitizeDecision(r.decision);
+            const isIssued = dec !== 'Δεν έχει εκδοθεί απόφαση (Εκκρεμεί)';
+            return {
+              ...r,
+              decision: dec,
+              decisionIssued: isIssued,
+              decisionStatus: isIssued ? r.decisionStatus : 'pending',
+              publications: r.publications || item.records[0]?.publications || [],
+              publicationsChecked: true,
+            };
+          });
+          return {
+            ...item,
+            lastCheckedAt: match.timestamp,
+            records: sanitizedRecords.length > 0 ? sanitizedRecords : item.records,
+          };
+        })
+      );
+
+      setChangesHistory((prev) => {
+        const mapped = updates.map((u) => ({
+          id: u.id,
+          timestamp: u.timestamp,
+          courtName: u.courtName,
+          gak: u.gak,
+          oldDecision: u.oldSummary,
+          newDecision: u.newSummary,
+        }));
+        const existingIds = new Set(prev.map((p) => p.id));
+        const fresh = mapped.filter((m) => !existingIds.has(m.id));
+        return [...fresh.reverse(), ...prev].slice(0, 50);
+      });
+
+      setSuccessToast(`⚖️ Ενημερώθηκαν ${updates.length} υπόθεση/εις από τον έλεγχο παρασκηνίου!`);
+      setTimeout(() => {
+        if (isMounted) setSuccessToast(null);
+      }, 5000);
+    };
+
+    pullBackgroundUpdates();
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        pullBackgroundUpdates();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    return () => {
+      isMounted = false;
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [isOnline]);
+
   // Automatic Scheduled Background / Periodic Check Timer
   useEffect(() => {
     const monitoredCount = savedCases.filter((c) => c.notify !== false).length;

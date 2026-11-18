@@ -30,6 +30,7 @@ export const SearchForm: React.FC<SearchFormProps> = ({
   onSubmit,
   isLoading,
   loadingStep,
+  onLoadExample,
 }) => {
   const currentYear = new Date().getFullYear().toString();
   const recentYears = [currentYear, '2024', '2023', '2022'];

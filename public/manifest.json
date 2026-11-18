@@ -1,7 +1,7 @@
 {
   "id": "/",
-  "name": "Solon Track - Έκδοση Αποφάσεων",
-  "short_name": "SolonTrack",
+  "name": "ΣΟΛΩΝ Track - Έκδοση Αποφάσεων",
+  "short_name": "ΣΟΛΩΝ Track",
   "description": "Παρακολούθηση πορείας υποθέσεων και έκδοσης δικαστικών αποφάσεων από το portal ΣΟΛΩΝ.",
   "start_url": "/",
   "scope": "/",

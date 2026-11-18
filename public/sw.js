@@ -1,4 +1,4 @@
-const CACHE_NAME = 'solon-track-v7';
+const CACHE_NAME = 'solon-track-v8';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
@@ -76,9 +76,47 @@ self.addEventListener('fetch', (event) => {
   );
 });
 
+// Incoming Web Push notification (works even when app is closed)
+self.addEventListener('push', (event) => {
+  let payload = {
+    title: '⚖️ ΣΟΛΩΝ Track: Εξέλιξη Υπόθεσης',
+    body: 'Υπάρχει νέα ενημέρωση σε παρακολουθούμενη υπόθεσή σας.',
+    tag: 'solon-track-push',
+    url: '/',
+    caseId: '',
+  };
+
+  if (event.data) {
+    try {
+      const parsed = event.data.json();
+      payload = { ...payload, ...parsed };
+    } catch (e) {
+      const text = event.data.text();
+      if (text) payload.body = text;
+    }
+  }
+
+  const options = {
+    body: payload.body,
+    icon: '/icon-192.png',
+    badge: '/icon-192.png',
+    vibrate: [200, 100, 200, 100, 200],
+    tag: payload.tag || 'solon-track-push',
+    renotify: true,
+    data: {
+      url: payload.url || '/',
+      caseId: payload.caseId || '',
+      timestamp: Date.now(),
+    },
+  };
+
+  event.waitUntil(self.registration.showNotification(payload.title, options));
+});
+
 // Notifications click
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
+  const targetUrl = (event.notification.data && event.notification.data.url) || '/';
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
       for (const client of clientList) {
@@ -87,7 +125,7 @@ self.addEventListener('notificationclick', (event) => {
         }
       }
       if (self.clients.openWindow) {
-        return self.clients.openWindow('/');
+        return self.clients.openWindow(targetUrl);
       }
     })
   );
