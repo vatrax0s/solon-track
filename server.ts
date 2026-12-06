@@ -9,6 +9,14 @@ import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { querySolonTrack } from './src/solonService.ts';
 import { PushNotificationManager } from './src/pushService.ts';
+import {
+  initCriminalDockets,
+  getCriminalCourts,
+  getCriminalDocketsList,
+  getCriminalHearings,
+  getCriminalDocketLines,
+  getCriminalDefendants,
+} from './src/criminalDocketService.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -262,6 +270,130 @@ async function startServer() {
       res.status(500).json({
         success: false,
         error: err.message || 'Εσωτερικό σφάλμα διακομιστή κατά την επικοινωνία με το ΣΟΛΩΝ.'
+      });
+    }
+  });
+
+  // Criminal Dockets (Εκθέματα Ποινικών Δικαστηρίων) API Routes
+  app.get('/api/dockets/init', async (req, res) => {
+    try {
+      const data = await initCriminalDockets();
+      res.json({ success: true, ...data });
+    } catch (err: any) {
+      console.error('Error in /api/dockets/init:', err);
+      res.status(500).json({
+        success: false,
+        error: err?.message || 'Αδυναμία σύνδεσης με την πύλη εκθεμάτων ΣΟΛΩΝ.',
+      });
+    }
+  });
+
+  app.post('/api/dockets/courts', async (req, res) => {
+    try {
+      const { sessionId, officeValue } = req.body || {};
+      if (!officeValue) {
+        return res.status(400).json({ success: false, error: 'Απαιτείται επιλογή καταστήματος.' });
+      }
+      const data = await getCriminalCourts({
+        sessionId: sessionId ? String(sessionId) : undefined,
+        officeValue: String(officeValue),
+      });
+      res.json({ success: true, ...data });
+    } catch (err: any) {
+      console.error('Error in /api/dockets/courts:', err);
+      res.status(500).json({
+        success: false,
+        error: err?.message || 'Αδυναμία φόρτωσης δικαστηρίων για το επιλεγμένο κατάστημα.',
+      });
+    }
+  });
+
+  app.post('/api/dockets/dockets', async (req, res) => {
+    try {
+      const { sessionId, officeValue, courtValue } = req.body || {};
+      if (!officeValue || !courtValue) {
+        return res.status(400).json({ success: false, error: 'Απαιτείται κατάστημα και δικαστήριο.' });
+      }
+      const data = await getCriminalDocketsList({
+        sessionId: sessionId ? String(sessionId) : undefined,
+        officeValue: String(officeValue),
+        courtValue: String(courtValue),
+      });
+      res.json({ success: true, ...data });
+    } catch (err: any) {
+      console.error('Error in /api/dockets/dockets:', err);
+      res.status(500).json({
+        success: false,
+        error: err?.message || 'Αδυναμία φόρτωσης πινακίων.',
+      });
+    }
+  });
+
+  app.post('/api/dockets/hearings', async (req, res) => {
+    try {
+      const { sessionId, officeValue, courtValue, docketValue } = req.body || {};
+      if (!officeValue || !courtValue || !docketValue) {
+        return res.status(400).json({ success: false, error: 'Απαιτούνται κατάστημα, δικαστήριο και πινάκιο.' });
+      }
+      const data = await getCriminalHearings({
+        sessionId: sessionId ? String(sessionId) : undefined,
+        officeValue: String(officeValue),
+        courtValue: String(courtValue),
+        docketValue: String(docketValue),
+      });
+      res.json({ success: true, ...data });
+    } catch (err: any) {
+      console.error('Error in /api/dockets/hearings:', err);
+      res.status(500).json({
+        success: false,
+        error: err?.message || 'Αδυναμία φόρτωσης δικασίμων.',
+      });
+    }
+  });
+
+  app.post('/api/dockets/lines', async (req, res) => {
+    try {
+      const { sessionId, officeValue, courtValue, docketValue, hearingRowKey } = req.body || {};
+      if (!officeValue || !courtValue || !docketValue || hearingRowKey === undefined) {
+        return res.status(400).json({ success: false, error: 'Λείπουν στοιχεία επιλεγμένης δικασίμου.' });
+      }
+      const data = await getCriminalDocketLines({
+        sessionId: sessionId ? String(sessionId) : undefined,
+        officeValue: String(officeValue),
+        courtValue: String(courtValue),
+        docketValue: String(docketValue),
+        hearingRowKey: String(hearingRowKey),
+      });
+      res.json({ success: true, ...data });
+    } catch (err: any) {
+      console.error('Error in /api/dockets/lines:', err);
+      res.status(500).json({
+        success: false,
+        error: err?.message || 'Αδυναμία φόρτωσης υποθέσεων του εκθέματος.',
+      });
+    }
+  });
+
+  app.post('/api/dockets/defendants', async (req, res) => {
+    try {
+      const { sessionId, officeValue, courtValue, docketValue, hearingRowKey, lineRowKey } = req.body || {};
+      if (!officeValue || !courtValue || !docketValue || hearingRowKey === undefined || lineRowKey === undefined) {
+        return res.status(400).json({ success: false, error: 'Λείπουν στοιχεία επιλεγμένης υπόθεσης.' });
+      }
+      const data = await getCriminalDefendants({
+        sessionId: sessionId ? String(sessionId) : undefined,
+        officeValue: String(officeValue),
+        courtValue: String(courtValue),
+        docketValue: String(docketValue),
+        hearingRowKey: String(hearingRowKey),
+        lineRowKey: String(lineRowKey),
+      });
+      res.json({ success: true, ...data });
+    } catch (err: any) {
+      console.error('Error in /api/dockets/defendants:', err);
+      res.status(500).json({
+        success: false,
+        error: err?.message || 'Αδυναμία φόρτωσης κατηγορουμένων/αδικημάτων.',
       });
     }
   });
