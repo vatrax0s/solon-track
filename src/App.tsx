@@ -23,7 +23,9 @@ import {
   Settings,
   Download
 } from 'lucide-react';
-import { Header } from './components/Header.tsx';
+import { Header, AppSection } from './components/Header.tsx';
+import { HomePortal } from './components/HomePortal.tsx';
+import { CriminalDocketsView } from './components/CriminalDocketsView.tsx';
 import { SearchForm } from './components/SearchForm.tsx';
 import { CourtSelectorModal } from './components/CourtSelectorModal.tsx';
 import { DecisionCard } from './components/DecisionCard.tsx';
@@ -56,6 +58,7 @@ function formatIntervalLabel(minutes: number): string {
 }
 
 export default function App() {
+  const [appSection, setAppSection] = useState<AppSection>('home');
   const [activeTab, setActiveTab] = useState<'search' | 'results' | 'saved' | 'info'>('search');
   const [courts, setCourts] = useState<SolonCourt[]>(fallbackCourts as SolonCourt[]);
   const [selectedCourt, setSelectedCourt] = useState<SolonCourt | null>(null);
@@ -647,50 +650,39 @@ export default function App() {
     }
   };
 
+  const monitoredCasesCount = savedCases.filter((c) => c.notify !== false).length;
+
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans pb-24">
+    <div className={`min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans ${appSection === 'civil' ? 'pb-24' : 'pb-8'}`}>
       {/* Top App Bar */}
       <Header
-        onOpenInfo={() => setActiveTab('info')}
+        section={appSection}
+        onGoHome={() => setAppSection('home')}
+        onOpenInfo={() => {
+          setAppSection('civil');
+          setActiveTab('info');
+        }}
         onOpenAutoCheck={() => setIsAutoCheckModalOpen(true)}
         onOpenInstall={() => setIsInstallModalOpen(true)}
         isAutoCheckEnabled={autoCheckConfig.enabled}
       />
 
-      {/* Prominent Mobile Install & Version Banner */}
-      <div className="bg-gradient-to-r from-blue-950 via-slate-900 to-indigo-950 border-b border-blue-500/30 px-4 py-2 flex items-center justify-between gap-3 text-xs shadow-md">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-8 h-8 rounded-lg bg-blue-600 flex items-center justify-center text-white shrink-0 shadow-sm">
-            <Download className="w-4 h-4" />
-          </div>
-          <div className="min-w-0">
-            <div className="flex items-center gap-1.5">
-              <span className="font-bold text-white truncate">ΣΟΛΩΝ Track v4</span>
-              <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
-                Νέα Έκδοση
+      {/* Compact Install Banner (only shown on Home if not yet installed as PWA) */}
+      {appSection === 'home' && !isInstalled && (
+        <div className="bg-slate-900/90 border-b border-slate-800 px-4 py-2 flex items-center justify-between gap-3 text-xs">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-lg bg-blue-600/20 border border-blue-500/30 flex items-center justify-center text-blue-400 shrink-0">
+              <Download className="w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <div className="font-semibold text-white truncate">Εγκατάσταση στο κινητό</div>
+              <span className="text-slate-400 text-[11px] truncate block">
+                Για άμεση πρόσβαση &amp; Push ειδοποιήσεις
               </span>
             </div>
-            <span className="text-slate-300 text-[11px] truncate block">
-              Μπλε εικονίδιο &bull; Αποθήκευση σχολίων
-            </span>
           </div>
-        </div>
-        <div className="flex items-center gap-2 shrink-0">
           <button
-            onClick={() => {
-              if (typeof (window as any).forceReloadLatestVersion === 'function') {
-                (window as any).forceReloadLatestVersion();
-              } else {
-                window.location.reload();
-              }
-            }}
-            title="Καθαρισμός cache & φόρτωση νέας έκδοσης"
-            className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 active:scale-95 text-slate-200 border border-slate-700 rounded-xl text-xs transition flex items-center gap-1.5"
-          >
-            <RotateCcw className="w-3.5 h-3.5 text-blue-400" />
-            <span className="hidden sm:inline">Ανανέωση</span>
-          </button>
-          <button
+            type="button"
             onClick={async () => {
               if (isInstallable) {
                 const ok = await install();
@@ -701,12 +693,12 @@ export default function App() {
                 setIsInstallModalOpen(true);
               }
             }}
-            className="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-500 active:scale-95 text-white font-bold rounded-xl shadow-md shadow-blue-900/30 text-xs transition flex items-center gap-1.5"
+            className="min-h-[38px] px-3.5 py-1.5 bg-blue-600 hover:bg-blue-500 active:scale-95 text-white font-semibold rounded-lg text-xs transition shrink-0 whitespace-nowrap"
           >
-            <span>Εγκατάσταση</span>
+            Εγκατάσταση
           </button>
         </div>
-      </div>
+      )}
 
       {/* Offline Toast */}
       {!isOnline && (
@@ -736,8 +728,22 @@ export default function App() {
 
       {/* Main Content Area */}
       <main className="flex-1 max-w-3xl w-full mx-auto px-4 py-4 sm:py-6 space-y-6">
-        {/* Error Banner */}
-        {errorMsg && (
+        {/* HOME SECTION: Entry Selection Portal */}
+        {appSection === 'home' && (
+          <HomePortal
+            savedCasesCount={savedCases.length}
+            monitoredCount={monitoredCasesCount}
+            isAutoCheckEnabled={autoCheckConfig.enabled}
+            onSelectCivil={() => setAppSection('civil')}
+            onSelectCriminal={() => setAppSection('criminal')}
+          />
+        )}
+
+        {/* CRIMINAL SECTION: Criminal Dockets Viewer */}
+        {appSection === 'criminal' && <CriminalDocketsView />}
+
+        {/* CIVIL SECTION: Error Banner & Tabs */}
+        {appSection === 'civil' && errorMsg && (
           <div className="bg-rose-950/60 border border-rose-500/40 rounded-xl p-3.5 flex items-start gap-3 text-rose-200 text-xs shadow-md animate-in fade-in duration-150">
             <AlertCircle className="w-5 h-5 text-rose-400 shrink-0 mt-0.5" />
             <div className="flex-1">
@@ -750,8 +756,8 @@ export default function App() {
           </div>
         )}
 
-        {/* TAB 1: SEARCH & SAVED CASES AVAILABLE IMMEDIATELY UPON OPENING */}
-        {activeTab === 'search' && (
+        {/* TAB 1: SEARCH & SAVED CASES AVAILABLE IMMEDIATELY UPON OPENING CIVIL SECTION */}
+        {appSection === 'civil' && activeTab === 'search' && (
           <div className="space-y-6">
             {/* Auto-check status card */}
             <div className="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 flex items-center justify-between gap-3 shadow-md">
@@ -841,7 +847,7 @@ export default function App() {
         )}
 
         {/* TAB 2: ACTIVE RESULTS VIEW */}
-        {activeTab === 'results' && (
+        {appSection === 'civil' && activeTab === 'results' && (
           <div className="space-y-4">
             {searchResult && (
               <>
@@ -966,7 +972,7 @@ export default function App() {
         )}
 
         {/* TAB 3: DEDICATED SAVED SEARCHES TAB */}
-        {activeTab === 'saved' && (
+        {appSection === 'civil' && activeTab === 'saved' && (
           <div className="space-y-4">
             <div className="flex items-center justify-between bg-slate-900 border border-slate-800 rounded-2xl p-3.5">
               <div className="flex items-center gap-2">
@@ -998,7 +1004,7 @@ export default function App() {
         )}
 
         {/* TAB 4: INFO & GUIDE */}
-        {activeTab === 'info' && <InfoGuide />}
+        {appSection === 'civil' && activeTab === 'info' && <InfoGuide />}
       </main>
 
       {/* Auto-check & Notification Settings Modal */}
@@ -1029,78 +1035,80 @@ export default function App() {
         onClose={() => setIsInstallModalOpen(false)}
       />
 
-      {/* Android Bottom Navigation Bar */}
-      <nav className="fixed bottom-0 inset-x-0 z-40 bg-slate-900/95 backdrop-blur-md border-t border-slate-800 px-2 py-2">
-        <div className="max-w-md mx-auto grid grid-cols-4 gap-1 text-center">
-          {/* Tab 1: Search */}
-          <button
-            onClick={() => setActiveTab('search')}
-            className={`flex flex-col items-center justify-center py-1.5 rounded-xl transition-all ${
-              activeTab === 'search'
-                ? 'text-blue-400 font-semibold'
-                : 'text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            <div className={`p-1 rounded-full ${activeTab === 'search' ? 'bg-blue-500/20' : ''}`}>
-              <Search className="w-5 h-5" />
-            </div>
-            <span className="text-[10px] mt-0.5">Αναζήτηση</span>
-          </button>
+      {/* Bottom Navigation Bar (Civil Cases section only) */}
+      {appSection === 'civil' && (
+        <nav className="fixed bottom-0 inset-x-0 z-40 bg-slate-900/95 backdrop-blur-md border-t border-slate-800 px-2 py-2">
+          <div className="max-w-md mx-auto grid grid-cols-4 gap-1 text-center">
+            {/* Tab 1: Search */}
+            <button
+              onClick={() => setActiveTab('search')}
+              className={`flex flex-col items-center justify-center py-1.5 rounded-xl transition-all ${
+                activeTab === 'search'
+                  ? 'text-blue-400 font-semibold'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <div className={`p-1 rounded-full ${activeTab === 'search' ? 'bg-blue-500/20' : ''}`}>
+                <Search className="w-5 h-5" />
+              </div>
+              <span className="text-[10px] mt-0.5">Αναζήτηση</span>
+            </button>
 
-          {/* Tab 2: Result */}
-          <button
-            onClick={() => setActiveTab('results')}
-            className={`flex flex-col items-center justify-center py-1.5 rounded-xl transition-all relative ${
-              activeTab === 'results'
-                ? 'text-blue-400 font-semibold'
-                : 'text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            <div className={`p-1 rounded-full ${activeTab === 'results' ? 'bg-blue-500/20' : ''}`}>
-              <FileCheck2 className="w-5 h-5" />
-            </div>
-            <span className="text-[10px] mt-0.5">Απόφαση</span>
-            {searchResult && searchResult.records.length > 0 && (
-              <span className="w-2 h-2 rounded-full bg-emerald-500 absolute top-1 right-1/4" />
-            )}
-          </button>
+            {/* Tab 2: Result */}
+            <button
+              onClick={() => setActiveTab('results')}
+              className={`flex flex-col items-center justify-center py-1.5 rounded-xl transition-all relative ${
+                activeTab === 'results'
+                  ? 'text-blue-400 font-semibold'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <div className={`p-1 rounded-full ${activeTab === 'results' ? 'bg-blue-500/20' : ''}`}>
+                <FileCheck2 className="w-5 h-5" />
+              </div>
+              <span className="text-[10px] mt-0.5">Απόφαση</span>
+              {searchResult && searchResult.records.length > 0 && (
+                <span className="w-2 h-2 rounded-full bg-emerald-500 absolute top-1 right-1/4" />
+              )}
+            </button>
 
-          {/* Tab 3: Saved */}
-          <button
-            onClick={() => setActiveTab('saved')}
-            className={`flex flex-col items-center justify-center py-1.5 rounded-xl transition-all relative ${
-              activeTab === 'saved'
-                ? 'text-blue-400 font-semibold'
-                : 'text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            <div className={`p-1 rounded-full ${activeTab === 'saved' ? 'bg-blue-500/20' : ''}`}>
-              <Bookmark className="w-5 h-5" />
-            </div>
-            <span className="text-[10px] mt-0.5">Αποθηκευμένα</span>
-            {savedCases.length > 0 && (
-              <span className="px-1.5 py-0.2 text-[9px] font-bold rounded-full bg-amber-500 text-slate-950 absolute top-1 right-1/4">
-                {savedCases.length}
-              </span>
-            )}
-          </button>
+            {/* Tab 3: Saved */}
+            <button
+              onClick={() => setActiveTab('saved')}
+              className={`flex flex-col items-center justify-center py-1.5 rounded-xl transition-all relative ${
+                activeTab === 'saved'
+                  ? 'text-blue-400 font-semibold'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <div className={`p-1 rounded-full ${activeTab === 'saved' ? 'bg-blue-500/20' : ''}`}>
+                <Bookmark className="w-5 h-5" />
+              </div>
+              <span className="text-[10px] mt-0.5">Αποθηκευμένα</span>
+              {savedCases.length > 0 && (
+                <span className="px-1.5 py-0.2 text-[9px] font-bold rounded-full bg-amber-500 text-slate-950 absolute top-1 right-1/4">
+                  {savedCases.length}
+                </span>
+              )}
+            </button>
 
-          {/* Tab 4: Info */}
-          <button
-            onClick={() => setActiveTab('info')}
-            className={`flex flex-col items-center justify-center py-1.5 rounded-xl transition-all ${
-              activeTab === 'info'
-                ? 'text-blue-400 font-semibold'
-                : 'text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            <div className={`p-1 rounded-full ${activeTab === 'info' ? 'bg-blue-500/20' : ''}`}>
-              <BookOpen className="w-5 h-5" />
-            </div>
-            <span className="text-[10px] mt-0.5">Οδηγίες</span>
-          </button>
-        </div>
-      </nav>
+            {/* Tab 4: Info */}
+            <button
+              onClick={() => setActiveTab('info')}
+              className={`flex flex-col items-center justify-center py-1.5 rounded-xl transition-all ${
+                activeTab === 'info'
+                  ? 'text-blue-400 font-semibold'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <div className={`p-1 rounded-full ${activeTab === 'info' ? 'bg-blue-500/20' : ''}`}>
+                <BookOpen className="w-5 h-5" />
+              </div>
+              <span className="text-[10px] mt-0.5">Οδηγίες</span>
+            </button>
+          </div>
+        </nav>
+      )}
     </div>
   );
 }
