@@ -90,7 +90,14 @@ export class PushStore {
           connectionString: databaseUrl,
           ssl: isLocal ? false : { rejectUnauthorized: false },
           max: 5,
-          idleTimeoutMillis: 30000,
+          idleTimeoutMillis: 15000,
+          connectionTimeoutMillis: 10000,
+          keepAlive: true,
+        });
+
+        // Prevent unhandled 'error' events from crashing Node.js when Neon scales to zero or resets idle connections
+        this.pool.on('error', (err) => {
+          console.error('[PushStore] Idle PostgreSQL client error (handled):', err?.message || err);
         });
 
         await this.pool.query(`

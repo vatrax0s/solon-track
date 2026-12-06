@@ -154,9 +154,18 @@ export class PushNotificationManager {
   private isRunningCheck = false;
   private lastNudgeTime = 0;
   private schedulerTimer: ReturnType<typeof setInterval> | null = null;
+  private initPromise: Promise<void> | null = null;
+  private ready = false;
+
+  // Check due watches every 30 minutes (shortest user interval is 60 min; allows Neon free tier to scale to zero between checks)
+  private static readonly CHECK_INTERVAL_MS = 30 * 60 * 1000;
 
   constructor(baseDir: string) {
     this.store = new PushStore(baseDir);
+  }
+
+  public isReady(): boolean {
+    return this.ready;
   }
 
   public isPostgresConnected(): boolean {
@@ -167,7 +176,24 @@ export class PushNotificationManager {
     return this.vapidPublicKey;
   }
 
+  public ensureReady(): Promise<void> {
+    if (this.ready) return Promise.resolve();
+    return this.init();
+  }
+
   public async init(): Promise<void> {
+    if (this.ready) return;
+    if (this.initPromise) return this.initPromise;
+
+    this.initPromise = this.doInit().finally(() => {
+      if (!this.ready) {
+        this.initPromise = null;
+      }
+    });
+    return this.initPromise;
+  }
+
+  private async doInit(): Promise<void> {
     await this.store.init();
 
     const envPub = process.env.VAPID_PUBLIC_KEY?.trim();
@@ -192,14 +218,15 @@ export class PushNotificationManager {
 
     const subject = process.env.VAPID_SUBJECT?.trim() || 'mailto:notifications@solon-track.app';
     webpush.setVapidDetails(subject, this.vapidPublicKey, this.vapidPrivateKey);
+    this.ready = true;
 
-    // Check due watches every 5 minutes while server is running
+    // Check due watches periodically while server is running
     if (!this.schedulerTimer) {
       this.schedulerTimer = setInterval(() => {
         this.runDueChecks().catch((err) => {
           console.error('[PushManager] Scheduled check error:', err);
         });
-      }, 5 * 60 * 1000);
+      }, PushNotificationManager.CHECK_INTERVAL_MS);
     }
   }
 
@@ -355,13 +382,15 @@ export class PushNotificationManager {
 
   public nudgeBackgroundChecks(): void {
     const now = Date.now();
-    // Avoid spawning checks more often than every 5 minutes from /api/health
-    if (now - this.lastNudgeTime < 5 * 60 * 1000) return;
+    // Avoid waking Neon DB more often than every 30 minutes from /api/health
+    if (now - this.lastNudgeTime < PushNotificationManager.CHECK_INTERVAL_MS) return;
     this.lastNudgeTime = now;
 
-    this.runDueChecks().catch((err) => {
-      console.error('[PushManager] Background nudge error:', err);
-    });
+    this.ensureReady()
+      .then(() => this.runDueChecks())
+      .catch((err) => {
+        console.error('[PushManager] Background nudge error:', err);
+      });
   }
 
   public async runDueChecks(forceAll = false): Promise<{
@@ -373,6 +402,7 @@ export class PushNotificationManager {
       return { checked: 0, notified: 0, skipped: true };
     }
 
+    await this.ensureReady();
     this.isRunningCheck = true;
     let checkedCount = 0;
     let notifiedCount = 0;
