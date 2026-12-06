@@ -19,7 +19,10 @@ async function startServer() {
   const isProd = process.env.NODE_ENV === 'production';
 
   const pushManager = new PushNotificationManager(__dirname);
-  await pushManager.init();
+  // Start DB/VAPID initialization in background so Express binds port immediately on cold starts
+  pushManager.init().catch((err) => {
+    console.error('[Server] Initial PushManager setup error (will retry on demand):', err);
+  });
 
   app.use(express.json({ limit: '1mb' }));
 
@@ -128,23 +131,35 @@ async function startServer() {
     res.json({
       status: 'ok',
       time: new Date().toISOString(),
-      storageMode: pushManager.isPostgresConnected() ? 'postgres' : 'file',
+      dbReady: pushManager.isReady(),
+      storageMode: pushManager.isPostgresConnected()
+        ? 'postgres'
+        : process.env.DATABASE_URL?.trim()
+        ? 'postgres-connecting'
+        : 'file',
     });
     // Non-blocking nudge so external keep-alive pings also drive due background checks
     pushManager.nudgeBackgroundChecks();
   });
 
   // Web Push endpoints
-  app.get('/api/push/vapid-public-key', (req, res) => {
-    res.json({
-      publicKey: pushManager.getPublicKey(),
-      dbConnected: pushManager.isPostgresConnected(),
-      storageMode: pushManager.isPostgresConnected() ? 'postgres' : 'file',
-    });
+  app.get('/api/push/vapid-public-key', async (req, res) => {
+    try {
+      await pushManager.ensureReady();
+      res.json({
+        publicKey: pushManager.getPublicKey(),
+        dbConnected: pushManager.isPostgresConnected(),
+        storageMode: pushManager.isPostgresConnected() ? 'postgres' : 'file',
+      });
+    } catch (err: any) {
+      console.error('Error in /api/push/vapid-public-key:', err);
+      res.status(500).json({ error: 'Push service unavailable' });
+    }
   });
 
   app.post('/api/push/sync', async (req, res) => {
     try {
+      await pushManager.ensureReady();
       const { deviceId, subscription, enabled, intervalMinutes, cases } = req.body || {};
       if (!deviceId) {
         return res.status(400).json({ ok: false, error: 'Missing deviceId' });
@@ -165,6 +180,7 @@ async function startServer() {
 
   app.post('/api/push/test', async (req, res) => {
     try {
+      await pushManager.ensureReady();
       const { deviceId, subscription } = req.body || {};
       if (!deviceId && !subscription) {
         return res.status(400).json({ sent: false, reason: 'Missing deviceId or subscription' });
@@ -179,6 +195,7 @@ async function startServer() {
 
   app.get('/api/push/updates', async (req, res) => {
     try {
+      await pushManager.ensureReady();
       const deviceId = String(req.query.deviceId || '').trim();
       if (!deviceId) {
         return res.json({ updates: [] });
@@ -195,13 +212,22 @@ async function startServer() {
     const force = req.query.force === '1';
     const wait = req.query.wait === '1';
     if (wait) {
-      const stats = await pushManager.runDueChecks(force);
-      return res.json({ status: 'ok', ...stats });
+      try {
+        await pushManager.ensureReady();
+        const stats = await pushManager.runDueChecks(force);
+        return res.json({ status: 'ok', ...stats });
+      } catch (err: any) {
+        console.error('Error in /api/push/cron:', err);
+        return res.status(500).json({ status: 'error', error: err?.message || 'Cron check failed' });
+      }
     }
     res.json({ status: 'ok', started: true, time: new Date().toISOString() });
-    pushManager.runDueChecks(force).catch((err) => {
-      console.error('Error in /api/push/cron:', err);
-    });
+    pushManager
+      .ensureReady()
+      .then(() => pushManager.runDueChecks(force))
+      .catch((err) => {
+        console.error('Error in /api/push/cron:', err);
+      });
   });
 
   app.get('/api/courts', (req, res) => {
@@ -260,6 +286,10 @@ async function startServer() {
     console.log(`Server running on port ${port} in ${isProd ? 'production' : 'development'} mode`);
   });
 }
+
+process.on('unhandledRejection', (reason) => {
+  console.error('[Process] Unhandled promise rejection (kept alive):', reason);
+});
 
 startServer().catch((err) => {
   console.error('Failed to start server:', err);
