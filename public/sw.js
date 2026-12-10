@@ -1,4 +1,4 @@
-const CACHE_NAME = 'solon-track-v9';
+const CACHE_NAME = 'solon-track-v10';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
