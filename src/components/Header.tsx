@@ -12,6 +12,7 @@ export type AppSection = 'home' | 'civil' | 'criminal';
 interface HeaderProps {
   section: AppSection;
   onGoHome: () => void;
+  onStepBack?: () => void;
   onOpenInfo: () => void;
   onOpenAutoCheck: () => void;
   onOpenInstall: () => void;
@@ -21,6 +22,7 @@ interface HeaderProps {
 export const Header: React.FC<HeaderProps> = ({
   section,
   onGoHome,
+  onStepBack,
   onOpenAutoCheck,
   onOpenInstall,
   isAutoCheckEnabled,
@@ -42,14 +44,14 @@ export const Header: React.FC<HeaderProps> = ({
   return (
     <header className="sticky top-0 z-40 bg-slate-900/95 backdrop-blur-md border-b border-slate-800 px-4 py-3">
       <div className="max-w-3xl mx-auto flex items-center justify-between gap-2">
-        {/* Brand / Back to Home */}
+        {/* Brand / Back */}
         <div className="flex items-center gap-2.5 min-w-0">
           {section !== 'home' && (
             <button
               type="button"
-              onClick={onGoHome}
-              title="Επιστροφή στην Αρχική Επιλογή"
-              aria-label="Επιστροφή στην Αρχική"
+              onClick={onStepBack || onGoHome}
+              title="Επιστροφή ένα επίπεδο πίσω"
+              aria-label="Επιστροφή"
               className="w-10 h-10 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700/80 flex items-center justify-center text-slate-200 hover:text-white transition-colors shrink-0 active:scale-95"
             >
               <ArrowLeft className="w-4 h-4" />

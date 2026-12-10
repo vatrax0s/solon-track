@@ -158,7 +158,15 @@ const OptionPickerModal: React.FC<OptionPickerModalProps> = ({
   );
 };
 
-export const CriminalDocketsView: React.FC = () => {
+interface CriminalDocketsViewProps {
+  stepBackRef?: React.MutableRefObject<(() => boolean) | null>;
+  onDepthChange?: (depth: number) => void;
+}
+
+export const CriminalDocketsView: React.FC<CriminalDocketsViewProps> = ({
+  stepBackRef,
+  onDepthChange,
+}) => {
   const [sessionId, setSessionId] = useState<string>('');
   const [dateRange, setDateRange] = useState<{ from: string; to: string }>({ from: '', to: '' });
 
@@ -216,6 +224,88 @@ export const CriminalDocketsView: React.FC = () => {
   useEffect(() => {
     initializeSession();
   }, []);
+
+  // Compute meaningful navigation depth inside Criminal Dockets (skipping auto-selected singletons)
+  const internalDepth = useMemo(() => {
+    let d = 0;
+    if (selectedOffice) d += 1;
+    if (selectedCourt && courts.length > 1) d += 1;
+    if (selectedDocket && dockets.length > 1) d += 1;
+    if (selectedHearing) d += 1;
+    if (expandedLineKey) d += 1;
+    if (activePicker) d += 1;
+    return d;
+  }, [
+    selectedOffice,
+    selectedCourt,
+    courts.length,
+    selectedDocket,
+    dockets.length,
+    selectedHearing,
+    expandedLineKey,
+    activePicker,
+  ]);
+
+  useEffect(() => {
+    onDepthChange?.(internalDepth);
+  }, [internalDepth, onDepthChange]);
+
+  useEffect(() => {
+    if (!stepBackRef) return;
+    stepBackRef.current = () => {
+      if (activePicker) {
+        setActivePicker(null);
+        return true;
+      }
+      if (expandedLineKey) {
+        setExpandedLineKey(null);
+        return true;
+      }
+      if (selectedHearing) {
+        setSelectedHearing(null);
+        setLines([]);
+        setDefendantsByLine({});
+        setLineFilter('');
+        return true;
+      }
+      if (selectedDocket && dockets.length > 1) {
+        setSelectedDocket(null);
+        setHearings([]);
+        return true;
+      }
+      if (selectedCourt && courts.length > 1) {
+        setSelectedCourt(null);
+        setSelectedDocket(null);
+        setDockets([]);
+        setHearings([]);
+        return true;
+      }
+      if (selectedOffice) {
+        setSelectedOffice(null);
+        setSelectedCourt(null);
+        setSelectedDocket(null);
+        setCourts([]);
+        setDockets([]);
+        setHearings([]);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        return true;
+      }
+      return false;
+    };
+    return () => {
+      if (stepBackRef) stepBackRef.current = null;
+    };
+  }, [
+    stepBackRef,
+    activePicker,
+    expandedLineKey,
+    selectedHearing,
+    selectedDocket,
+    dockets.length,
+    selectedCourt,
+    courts.length,
+    selectedOffice,
+  ]);
 
   const loadHearings = async (
     sid: string,
