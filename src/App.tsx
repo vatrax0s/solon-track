@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   Search,
   Bookmark,
@@ -65,6 +65,10 @@ export default function App() {
   const [isCourtModalOpen, setIsCourtModalOpen] = useState(false);
   const [isAutoCheckModalOpen, setIsAutoCheckModalOpen] = useState(false);
   const [isInstallModalOpen, setIsInstallModalOpen] = useState(false);
+  const [criminalDepth, setCriminalDepth] = useState(0);
+  const criminalStepBackRef = useRef<(() => boolean) | null>(null);
+  const historyDepthRef = useRef(0);
+  const ignorePopCountRef = useRef(0);
   const { isInstallable, isInstalled, install } = usePWAInstall();
 
   // Search query state
@@ -652,12 +656,107 @@ export default function App() {
 
   const monitoredCasesCount = savedCases.filter((c) => c.notify !== false).length;
 
+  // Reset criminal internal depth whenever leaving the criminal section
+  useEffect(() => {
+    if (appSection !== 'criminal' && criminalDepth !== 0) {
+      setCriminalDepth(0);
+    }
+  }, [appSection, criminalDepth]);
+
+  // Step back exactly one navigation level (used by both Android hardware back & Header ← arrow)
+  const stepBackOneLevel = useCallback(() => {
+    if (isCourtModalOpen) {
+      setIsCourtModalOpen(false);
+      return;
+    }
+    if (isAutoCheckModalOpen) {
+      setIsAutoCheckModalOpen(false);
+      return;
+    }
+    if (isInstallModalOpen) {
+      setIsInstallModalOpen(false);
+      return;
+    }
+    if (appSection === 'criminal') {
+      const handledInside = criminalStepBackRef.current?.() ?? false;
+      if (!handledInside) {
+        setAppSection('home');
+      }
+      return;
+    }
+    if (appSection === 'civil') {
+      if (activeTab !== 'search') {
+        setActiveTab('search');
+      } else {
+        setAppSection('home');
+      }
+    }
+  }, [isCourtModalOpen, isAutoCheckModalOpen, isInstallModalOpen, appSection, activeTab]);
+
+  const stepBackRef = useRef(stepBackOneLevel);
+  useEffect(() => {
+    stepBackRef.current = stepBackOneLevel;
+  }, [stepBackOneLevel]);
+
+  // Compute current UI navigation depth to keep browser/Android back history in sync
+  const navigationDepth =
+    (appSection === 'home' ? 0 : 1) +
+    (appSection === 'civil' && activeTab !== 'search' ? 1 : 0) +
+    (appSection === 'criminal' ? criminalDepth : 0) +
+    (isCourtModalOpen ? 1 : 0) +
+    (isAutoCheckModalOpen ? 1 : 0) +
+    (isInstallModalOpen ? 1 : 0);
+
+  // Initialize base history entry and listen for Android hardware/gesture Back (popstate)
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.history) return;
+    window.history.replaceState({ solonDepth: 0 }, '');
+    historyDepthRef.current = 0;
+
+    const handlePopState = (event: PopStateEvent) => {
+      if (ignorePopCountRef.current > 0) {
+        ignorePopCountRef.current -= 1;
+        return;
+      }
+      const nextDepth =
+        typeof event.state?.solonDepth === 'number'
+          ? Math.max(0, event.state.solonDepth)
+          : Math.max(0, historyDepthRef.current - 1);
+      historyDepthRef.current = nextDepth;
+      stepBackRef.current();
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    return () => {
+      window.removeEventListener('popstate', handlePopState);
+    };
+  }, []);
+
+  // Synchronize browser history stack whenever navigationDepth changes from user taps
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.history) return;
+    const currentHistoryDepth = historyDepthRef.current;
+
+    if (navigationDepth > currentHistoryDepth) {
+      for (let d = currentHistoryDepth + 1; d <= navigationDepth; d++) {
+        window.history.pushState({ solonDepth: d }, '');
+      }
+      historyDepthRef.current = navigationDepth;
+    } else if (navigationDepth < currentHistoryDepth) {
+      const delta = navigationDepth - currentHistoryDepth;
+      historyDepthRef.current = navigationDepth;
+      ignorePopCountRef.current += 1;
+      window.history.go(delta);
+    }
+  }, [navigationDepth]);
+
   return (
     <div className={`min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans ${appSection === 'civil' ? 'pb-24' : 'pb-8'}`}>
       {/* Top App Bar */}
       <Header
         section={appSection}
         onGoHome={() => setAppSection('home')}
+        onStepBack={stepBackOneLevel}
         onOpenInfo={() => {
           setAppSection('civil');
           setActiveTab('info');
@@ -740,7 +839,12 @@ export default function App() {
         )}
 
         {/* CRIMINAL SECTION: Criminal Dockets Viewer */}
-        {appSection === 'criminal' && <CriminalDocketsView />}
+        {appSection === 'criminal' && (
+          <CriminalDocketsView
+            stepBackRef={criminalStepBackRef}
+            onDepthChange={setCriminalDepth}
+          />
+        )}
 
         {/* CIVIL SECTION: Error Banner & Tabs */}
         {appSection === 'civil' && errorMsg && (
